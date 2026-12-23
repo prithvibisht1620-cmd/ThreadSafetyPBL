@@ -1,0 +1,1025 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ThreadGuard - Operating Systems Thread Safety Analysis</title>
+  <!-- Zero-dependency Native HTML5 Canvas Visualization -->
+  <style>
+    :root {
+      --bg-dark: #0b0f19;
+      --card-bg: #111827;
+      --card-border: #1f2937;
+      --accent-cyan: #06b6d4;
+      --accent-emerald: #10b981;
+      --accent-amber: #f59e0b;
+      --accent-rose: #f43f5e;
+      --accent-purple: #8b5cf6;
+      --text-main: #f9fafb;
+      --text-muted: #9ca3af;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      line-height: 1.5;
+      padding-bottom: 50px;
+    }
+    header {
+      background: rgba(17, 24, 39, 0.95);
+      border-bottom: 1px solid var(--card-border);
+      padding: 16px 28px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: relative;
+    }
+    .header-title { display: flex; align-items: center; gap: 14px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+    }
+    .badge-cyan { background: rgba(6, 182, 212, 0.15); color: var(--accent-cyan); border: 1px solid rgba(6, 182, 212, 0.3); }
+    .badge-emerald { background: rgba(16, 185, 129, 0.15); color: var(--accent-emerald); border: 1px solid rgba(16, 185, 129, 0.3); }
+    .badge-rose { background: rgba(244, 63, 94, 0.15); color: var(--accent-rose); border: 1px solid rgba(244, 63, 94, 0.3); }
+    .badge-amber { background: rgba(245, 158, 11, 0.15); color: var(--accent-amber); border: 1px solid rgba(245, 158, 11, 0.3); }
+
+    .pulse {
+      width: 8px; height: 8px; border-radius: 50%; background: var(--accent-emerald);
+      box-shadow: 0 0 10px var(--accent-emerald);
+      animation: pulse 2s infinite;
+    }
+    @keyframes pulse {
+      0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
+      70% { transform: scale(1); box-shadow: 0 0 0 8px rgba(16, 185, 129, 0); }
+      100% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0); }
+    }
+
+    .container { max-width: 1400px; margin: 0 auto; padding: 24px 20px; display: flex; flex-direction: column; gap: 24px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    @media(max-width: 1024px) {
+      .grid-2, .grid-3, .grid-4 { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--card-border);
+      border-radius: 12px;
+      padding: 20px;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .card-title {
+      font-size: 1.05rem;
+      font-weight: 700;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    /* Tabs */
+    .tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--card-border); padding-bottom: 10px; }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 8px 16px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .tab-btn:hover { color: #fff; background: rgba(255,255,255,0.05); }
+    .tab-btn.active { color: #fff; background: rgba(6, 182, 212, 0.2); border: 1px solid var(--accent-cyan); }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+
+    /* Controls */
+    .control-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .form-group { display: flex; flex-direction: column; gap: 6px; }
+    .form-group label { font-size: 0.78rem; text-transform: uppercase; color: var(--text-muted); font-weight: 600; }
+    .form-control {
+      background: #1f2937;
+      border: 1px solid #374151;
+      border-radius: 6px;
+      color: #fff;
+      padding: 8px 12px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    .form-control:focus { border-color: var(--accent-cyan); }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 0.9rem;
+      cursor: pointer;
+      border: none;
+      transition: all 0.2s;
+    }
+    .btn-primary { background: linear-gradient(135deg, #06b6d4, #0284c7); color: #fff; }
+    .btn-primary:hover { opacity: 0.9; transform: translateY(-1px); }
+    .btn-danger { background: linear-gradient(135deg, #f43f5e, #be123c); color: #fff; }
+    .btn-danger:hover { opacity: 0.9; }
+    .btn-secondary { background: #374151; color: #fff; }
+    .btn-secondary:hover { background: #4b5563; }
+
+    /* Invariant Cards */
+    .invariant-card {
+      padding: 16px;
+      border-radius: 8px;
+      background: rgba(31, 41, 55, 0.4);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .invariant-title { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+    .invariant-val { font-size: 1.25rem; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+
+    /* Thread Visualizer Matrix */
+    .thread-matrix {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(76px, 1fr));
+      gap: 8px;
+      max-height: 280px;
+      overflow-y: auto;
+      padding: 6px;
+      background: rgba(0, 0, 0, 0.2);
+      border-radius: 8px;
+    }
+    .thread-node {
+      border-radius: 6px;
+      padding: 8px 4px;
+      text-align: center;
+      font-size: 0.72rem;
+      font-weight: 600;
+      background: #1f2937;
+      border: 1px solid #374151;
+      transition: all 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .thread-node.HOLDING { background: rgba(16, 185, 129, 0.2); border-color: var(--accent-emerald); color: var(--accent-emerald); }
+    .thread-node.WAITING { background: rgba(245, 158, 11, 0.2); border-color: var(--accent-amber); color: var(--accent-amber); animation: blink 1.2s infinite; }
+    .thread-node.RETURNING { background: rgba(6, 182, 212, 0.2); border-color: var(--accent-cyan); color: var(--accent-cyan); }
+    .thread-node.TIMEOUT { background: rgba(139, 92, 246, 0.2); border-color: var(--accent-purple); color: var(--accent-purple); }
+    .thread-node.ERROR { background: rgba(244, 63, 94, 0.2); border-color: var(--accent-rose); color: var(--accent-rose); }
+    .thread-node.IDLE, .thread-node.COMPLETED { opacity: 0.6; }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* Terminal Console */
+    .terminal-box {
+      background: #000;
+      border: 1px solid #1f2937;
+      border-radius: 8px;
+      padding: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.78rem;
+      color: #34d399;
+      height: 230px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .log-line { line-height: 1.4; word-break: break-all; }
+    .log-warn { color: var(--accent-amber); }
+    .log-err { color: var(--accent-rose); }
+
+    /* Progress bar */
+    .progress-bar-container {
+      width: 100%;
+      height: 6px;
+      background: #1f2937;
+      border-radius: 3px;
+      overflow: hidden;
+      margin-top: 10px;
+    }
+    .progress-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-emerald));
+      width: 0%;
+      transition: width 0.2s ease;
+    }
+
+    /* Code & Mapping block */
+    .concept-card {
+      background: #1e293b;
+      border-left: 4px solid var(--accent-cyan);
+      padding: 14px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+    .code-pill {
+      background: #0f172a;
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-family: monospace;
+      font-size: 0.82rem;
+      color: var(--accent-cyan);
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+    th, td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--card-border); }
+    th { color: var(--text-muted); font-weight: 600; text-transform: uppercase; font-size: 0.75rem; }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="header-title">
+      <span style="font-size: 1.6rem;">🛡️</span>
+      <div>
+        <h1 style="font-size: 1.25rem; font-weight: 800; letter-spacing: -0.02em;">ThreadGuard</h1>
+        <p style="font-size: 0.78rem; color: var(--text-muted);">OS Thread Safety & Resource Pool Analysis Harness &bull; Commons Pool 2.13.1</p>
+      </div>
+    </div>
+    <div style="display: flex; align-items: center; gap: 14px;">
+      <span id="invariant-master-badge" class="badge badge-emerald">
+        <span>🛡️</span> All Invariants Passing
+      </span>
+      <div style="display: flex; align-items: center; gap: 8px;">
+        <div id="live-pulse" class="pulse"></div>
+        <span id="conn-status" style="font-size: 0.8rem; color: var(--text-muted);">Connecting...</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="container">
+
+    <!-- Top Invariant Verification Scorecard -->
+    <div class="grid-4">
+      <div class="invariant-card">
+        <span class="invariant-title">1. Mutual Exclusion Guarantee</span>
+        <div class="invariant-val" id="inv-mutual-val">
+          <span style="color: var(--accent-emerald);">✔ PASS</span>
+          <span style="font-size: 0.75rem; color: var(--text-muted);">1 Lease / Object</span>
+        </div>
+      </div>
+      <div class="invariant-card">
+        <span class="invariant-title">2. Bounded Capacity (Active+Idle &le; Max)</span>
+        <div class="invariant-val" id="inv-capacity-val">
+          <span style="color: var(--accent-emerald);">✔ PASS</span>
+          <span style="font-size: 0.75rem; color: var(--text-muted);" id="pool-usage-ratio">0 / 6</span>
+        </div>
+      </div>
+      <div class="invariant-card">
+        <span class="invariant-title">3. Deadlock Freedom (ThreadMXBean)</span>
+        <div class="invariant-val" id="inv-deadlock-val">
+          <span style="color: var(--accent-emerald);">✔ PASS</span>
+          <span style="font-size: 0.75rem; color: var(--text-muted);">0 Cycles</span>
+        </div>
+      </div>
+      <div class="invariant-card">
+        <span class="invariant-title">4. Resource Conservation</span>
+        <div class="invariant-val" id="inv-conservation-val">
+          <span style="color: var(--accent-emerald);">✔ PASS</span>
+          <span style="font-size: 0.75rem; color: var(--text-muted);">0 Leaks</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Navigation Tabs -->
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('simulation')">⚡ Real-Time Simulation Deck</button>
+      <button class="tab-btn" onclick="switchTab('os-concepts')">📚 OS Theory & Code Mapping</button>
+      <button class="tab-btn" onclick="switchTab('history')">📊 Benchmark History & Comparisons</button>
+    </div>
+
+    <!-- TAB 1: SIMULATION DECK -->
+    <div id="tab-simulation" class="tab-content active">
+      
+      <!-- Control Panel -->
+      <div class="card" style="margin-bottom: 24px;">
+        <div class="card-header" style="flex-wrap: wrap; gap: 12px;">
+          <div class="card-title">
+            <span>⚙️ Scenario Control Deck</span>
+            <span id="current-scenario-name" class="badge badge-cyan">Bounded Buffer Contention</span>
+          </div>
+          <div style="display: flex; gap: 10px;">
+            <button id="btn-run" class="btn btn-primary" style="padding: 10px 20px; font-size: 0.95rem;" onclick="startScenario()">▶ Start Simulation</button>
+            <button id="btn-stop" class="btn btn-danger" style="padding: 10px 20px; font-size: 0.95rem;" onclick="stopScenario()">⏹ Stop</button>
+          </div>
+        </div>
+
+        <!-- Preset buttons -->
+        <div style="margin-bottom: 16px;">
+          <div style="font-size: 0.8rem; color: var(--accent-emerald); font-weight: 600; margin-bottom: 8px;">
+            ⚡ Quick Presets (Click any to run immediately):
+          </div>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button class="btn btn-secondary" style="font-size: 0.82rem; padding: 6px 14px;" onclick="loadPreset('BOUNDED_BUFFER_CONTENTION')">⚡ High Contention</button>
+            <button class="btn btn-secondary" style="font-size: 0.82rem; padding: 6px 14px;" onclick="loadPreset('FAIR_VS_NONFAIR_LOCK')">⚖️ Fair vs Non-Fair</button>
+            <button class="btn btn-secondary" style="font-size: 0.82rem; padding: 6px 14px;" onclick="loadPreset('SPURIOUS_WAKEUP_TIMEOUT')">⏱️ Timeout & Wakeups</button>
+            <button class="btn btn-secondary" style="font-size: 0.82rem; padding: 6px 14px;" onclick="loadPreset('RACE_CONDITION_INVALIDATION')">💥 Invalidation Race</button>
+            <button class="btn btn-secondary" style="font-size: 0.82rem; padding: 6px 14px;" onclick="loadPreset('DEADLOCK_STRESS')">🔄 Deadlock Probe</button>
+          </div>
+        </div>
+
+        <div class="control-row">
+          <div class="form-group">
+            <label>Scenario Target</label>
+            <select id="scenario-type" class="form-control" onchange="onScenarioChanged()">
+              <option value="BOUNDED_BUFFER_CONTENTION">High-Contention Bounded Buffer</option>
+              <option value="FAIR_VS_NONFAIR_LOCK">Fair vs Non-Fair Lock Comparison</option>
+              <option value="SPURIOUS_WAKEUP_TIMEOUT">Timeout & Spurious Wakeup Stress</option>
+              <option value="RACE_CONDITION_INVALIDATION">Concurrent Invalidation Race</option>
+              <option value="DEADLOCK_STRESS">Deadlock Freedom & Circular Wait Probe</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label>Worker Threads (N)</label>
+            <input type="number" id="num-threads" class="form-control" value="25" min="1" max="100">
+          </div>
+          <div class="form-group">
+            <label>Pool Capacity (M)</label>
+            <input type="number" id="pool-capacity" class="form-control" value="5" min="1" max="50">
+          </div>
+          <div class="form-group">
+            <label>Cycles / Thread</label>
+            <input type="number" id="iterations" class="form-control" value="20" min="1" max="100">
+          </div>
+          <div class="form-group">
+            <label>Hold Duration (ms)</label>
+            <input type="number" id="hold-duration" class="form-control" value="25" min="0" max="1000">
+          </div>
+          <div class="form-group">
+            <label>Max Wait Timeout (ms)</label>
+            <input type="number" id="max-wait" class="form-control" value="2000" min="50" max="10000">
+          </div>
+          <div class="form-group" style="align-self: flex-end;">
+            <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; text-transform: none; color: #fff;">
+              <input type="checkbox" id="fair-lock" style="width: 16px; height: 16px;">
+              <span>Fair ReentrantLock</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="progress-bar-container">
+          <div id="progress-bar" class="progress-fill"></div>
+        </div>
+        <div style="display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-muted); margin-top: 6px;">
+          <span id="status-label">Status: IDLE</span>
+          <span id="elapsed-label">Elapsed: 0 ms</span>
+          <span id="progress-label">Progress: 0%</span>
+        </div>
+      </div>
+
+      <!-- Main Visualizer Grid -->
+      <div class="grid-2">
+        <!-- Thread Matrix Visualizer -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">
+              <span>🧵 Worker Thread Matrix</span>
+              <span id="thread-count-badge" class="badge badge-cyan">25 Threads</span>
+            </div>
+            <div style="display: flex; gap: 6px; font-size: 0.72rem;">
+              <span style="color: var(--accent-emerald);">● Holding</span>
+              <span style="color: var(--accent-amber);">● Waiting</span>
+              <span style="color: var(--accent-cyan);">● Returning</span>
+              <span style="color: var(--accent-purple);">● Timeout</span>
+            </div>
+          </div>
+          <div id="thread-matrix" class="thread-matrix">
+            <!-- Dynamic thread nodes injected here -->
+          </div>
+        </div>
+
+        <!-- Resource Pool Gauge & Condition Queues -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">
+              <span>🏊 Pool & Condition Queue Telemetry</span>
+            </div>
+            <span id="throughput-badge" class="badge badge-emerald">0 ops/sec</span>
+          </div>
+
+          <div class="grid-3" style="margin-bottom: 16px;">
+            <div style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; text-align: center;">
+              <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Active (Leased)</div>
+              <div id="metric-active" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-emerald);">0</div>
+            </div>
+            <div style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; text-align: center;">
+              <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Idle (In Deque)</div>
+              <div id="metric-idle" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-cyan);">0</div>
+            </div>
+            <div style="background: rgba(0,0,0,0.2); padding: 12px; border-radius: 8px; text-align: center;">
+              <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Condition Waiters</div>
+              <div id="metric-waiters" style="font-size: 1.8rem; font-weight: 800; color: var(--accent-amber);">0</div>
+            </div>
+          </div>
+
+          <!-- Cumulative counts -->
+          <div style="display: flex; justify-content: space-between; font-size: 0.8rem; color: var(--text-muted); padding: 8px 12px; background: rgba(255,255,255,0.03); border-radius: 6px;">
+            <span>Borrows: <b id="stat-borrows" style="color: #fff;">0</b></span>
+            <span>Returns: <b id="stat-returns" style="color: #fff;">0</b></span>
+            <span>Timeouts: <b id="stat-timeouts" style="color: var(--accent-amber);">0</b></span>
+            <span>Created: <b id="stat-created" style="color: #fff;">0</b></span>
+            <span>Destroyed: <b id="stat-destroyed" style="color: #fff;">0</b></span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Charts & Logs -->
+      <div class="grid-2" style="margin-top: 24px;">
+        <!-- Real-Time Chart -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">📈 Real-Time Throughput (Ops/sec)</div>
+            <span id="chart-peak-badge" class="badge badge-cyan">Peak: 0 ops/s</span>
+          </div>
+          <div style="height: 220px; position: relative; width: 100%;">
+            <canvas id="throughputCanvas" style="width: 100%; height: 100%; display: block;"></canvas>
+          </div>
+        </div>
+
+        <!-- Real-Time Event Console -->
+        <div class="card">
+          <div class="card-header">
+            <div class="card-title">📜 Real-Time Thread Event Stream</div>
+            <button class="btn btn-secondary" style="font-size: 0.7rem; padding: 2px 8px;" onclick="clearLogs()">Clear</button>
+          </div>
+          <div id="terminal-box" class="terminal-box">
+            <div class="log-line">[SYSTEM] Ready. Select a scenario and press "Run Scenario".</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- TAB 2: OS CONCEPTS & CODE MAPPING -->
+    <div id="tab-os-concepts" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">📖 Mapping Operating Systems Concepts to Apache Commons Pool 2</div>
+        </div>
+        <div id="os-mappings-container" style="display: flex; flex-direction: column; gap: 16px;">
+          <!-- Dynamically populated from /api/os-mapping -->
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 3: BENCHMARK HISTORY & COMPARISONS -->
+    <div id="tab-history" class="tab-content">
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">📊 Scenario Run History & Fairness Benchmarks</div>
+          <button class="btn btn-secondary" style="font-size: 0.78rem; padding: 4px 10px;" onclick="fetchHistory()">🔄 Refresh History</button>
+        </div>
+        <div style="overflow-x: auto;">
+          <table>
+            <thead>
+              <tr>
+                <th>Timestamp</th>
+                <th>Scenario</th>
+                <th>Threads</th>
+                <th>Capacity</th>
+                <th>Fair Lock</th>
+                <th>Throughput</th>
+                <th>P50 Latency</th>
+                <th>P95 Latency</th>
+                <th>Invariants</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody">
+              <tr>
+                <td colspan="9" style="text-align: center; color: var(--text-muted); padding: 24px;">No runs recorded yet. Execute a scenario to see benchmark metrics here.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    // Tab switching
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
+      event.target.classList.add('active');
+      document.getElementById('tab-' + tabId).classList.add('active');
+      if (tabId === 'history') fetchHistory();
+      if (tabId === 'os-concepts') fetchOsMappings();
+    }
+
+    // Native Zero-Dependency Canvas Chart
+    const chartData = [];
+    const maxDataPoints = 35;
+    let peakThroughput = 0;
+
+    function drawNativeChart() {
+      const canvas = document.getElementById('throughputCanvas');
+      if (!canvas) return;
+
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+
+      const w = rect.width;
+      const h = rect.height;
+      const paddingLeft = 45;
+      const paddingRight = 20;
+      const paddingTop = 25;
+      const paddingBottom = 25;
+
+      const plotW = w - paddingLeft - paddingRight;
+      const plotH = h - paddingTop - paddingBottom;
+
+      ctx.clearRect(0, 0, w, h);
+
+      // Determine max value for Y axis (minimum 80 for nice scale)
+      let maxVal = 80;
+      for (let i = 0; i < chartData.length; i++) {
+        if (chartData[i] > maxVal) maxVal = chartData[i];
+      }
+      maxVal = Math.ceil(maxVal / 40) * 40;
+
+      // Draw Grid Lines & Y Axis Labels
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
+      ctx.lineWidth = 1;
+      ctx.fillStyle = '#9ca3af';
+      ctx.font = '11px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'right';
+
+      const gridSteps = 4;
+      for (let i = 0; i <= gridSteps; i++) {
+        const val = Math.round((maxVal / gridSteps) * i);
+        const y = paddingTop + plotH - (val / maxVal) * plotH;
+
+        ctx.beginPath();
+        ctx.moveTo(paddingLeft, y);
+        ctx.lineTo(w - paddingRight, y);
+        ctx.stroke();
+
+        ctx.fillText(val.toString(), paddingLeft - 8, y + 4);
+      }
+
+      if (chartData.length < 2) {
+        ctx.fillStyle = '#6b7280';
+        ctx.textAlign = 'center';
+        ctx.font = '12px sans-serif';
+        ctx.fillText('Waiting for scenario execution data...', w / 2, h / 2);
+        return;
+      }
+
+      // Compute Points across full canvas width
+      const points = [];
+      const stepX = chartData.length > 1 ? plotW / (chartData.length - 1) : plotW;
+
+      for (let i = 0; i < chartData.length; i++) {
+        const x = paddingLeft + i * stepX;
+        const y = paddingTop + plotH - (chartData[i] / maxVal) * plotH;
+        points.push({ x, y, value: chartData[i] });
+      }
+
+      // Draw Gradient Area Under Curve
+      const gradient = ctx.createLinearGradient(0, paddingTop, 0, paddingTop + plotH);
+      gradient.addColorStop(0, 'rgba(6, 182, 212, 0.35)');
+      gradient.addColorStop(1, 'rgba(6, 182, 212, 0.0)');
+
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, paddingTop + plotH);
+      for (let i = 0; i < points.length; i++) {
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+      ctx.lineTo(points[points.length - 1].x, paddingTop + plotH);
+      ctx.closePath();
+      ctx.fillStyle = gradient;
+      ctx.fill();
+
+      // Draw Line
+      ctx.beginPath();
+      ctx.moveTo(points[0].x, points[0].y);
+      for (let i = 1; i < points.length; i++) {
+        ctx.lineTo(points[i].x, points[i].y);
+      }
+      ctx.strokeStyle = '#06b6d4';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Draw Glowing Dot on Latest Point
+      const last = points[points.length - 1];
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#10b981';
+      ctx.shadowColor = '#10b981';
+      ctx.shadowBlur = 10;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Value badge above latest point
+      ctx.fillStyle = '#f9fafb';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      const labelY = Math.max(paddingTop + 12, last.y - 10);
+      ctx.fillText(Math.round(last.value) + ' ops/s', last.x, labelY);
+    }
+
+    // Server-Sent Events (SSE) Client
+    let evtSource;
+    function connectSse() {
+      evtSource = new EventSource('/api/stream');
+
+      evtSource.onopen = () => {
+        document.getElementById('conn-status').innerText = 'Live SSE Connected';
+        document.getElementById('conn-status').style.color = '#10b981';
+      };
+
+      evtSource.onmessage = (event) => {
+        try {
+          const metrics = JSON.parse(event.data);
+          updateUI(metrics);
+        } catch (e) {
+          console.error(e);
+        }
+      };
+
+      evtSource.onerror = () => {
+        document.getElementById('conn-status').innerText = 'Reconnecting...';
+        document.getElementById('conn-status').style.color = '#f59e0b';
+      };
+    }
+
+    // High-frequency live polling: 120ms (Guarantees uninterrupted real-time updates)
+    let isPollingActive = false;
+    function startPolling() {
+      if (isPollingActive) return;
+      isPollingActive = true;
+      setInterval(() => {
+        fetch('/api/status')
+          .then(res => res.json())
+          .then(data => {
+            if (data && data.status) {
+              updateUI(data);
+              const conn = document.getElementById('conn-status');
+              if (conn) {
+                conn.innerText = 'Live Engine Connected';
+                conn.style.color = '#10b981';
+              }
+            }
+          })
+          .catch(() => {});
+      }, 120);
+    }
+
+    function updateUI(m) {
+      if (!m) return;
+
+      // Status & Progress
+      document.getElementById('status-label').innerText = 'Status: ' + (m.status || 'IDLE');
+      document.getElementById('elapsed-label').innerText = 'Elapsed: ' + (m.elapsedMillis || 0) + ' ms';
+      document.getElementById('progress-label').innerText = 'Progress: ' + (m.progressPercent || 0) + '%';
+      document.getElementById('progress-bar').style.width = (m.progressPercent || 0) + '%';
+
+      // Gauges
+      document.getElementById('metric-active').innerText = m.activeObjects || 0;
+      document.getElementById('metric-idle').innerText = m.idleObjects || 0;
+      document.getElementById('metric-waiters').innerText = m.waitQueueLength || 0;
+      document.getElementById('throughput-badge').innerText = (m.currentThroughputOpsPerSec || 0) + ' ops/sec';
+
+      const btnRun = document.getElementById('btn-run');
+      if (m.status === 'RUNNING') {
+        btnRun.disabled = true;
+        btnRun.innerText = '⚡ Running...';
+      } else {
+        btnRun.disabled = false;
+        btnRun.innerText = '▶ Run Scenario';
+      }
+
+      // Capacity invariant display
+      const capRatio = ((m.activeObjects || 0) + (m.idleObjects || 0)) + ' / ' + (m.maxTotal || 0);
+      document.getElementById('pool-usage-ratio').innerText = capRatio;
+
+      // Cumulative stats
+      document.getElementById('stat-borrows').innerText = m.totalBorrows || 0;
+      document.getElementById('stat-returns').innerText = m.totalReturns || 0;
+      document.getElementById('stat-timeouts').innerText = m.totalTimeouts || 0;
+      document.getElementById('stat-created').innerText = m.totalCreated || 0;
+      document.getElementById('stat-destroyed').innerText = m.totalDestroyed || 0;
+
+      // Invariants Scorecard
+      updateInvariantBadge('inv-mutual-val', m.mutualExclusionPassed);
+      updateInvariantBadge('inv-capacity-val', m.boundedCapacityPassed);
+      updateInvariantBadge('inv-deadlock-val', m.deadlockFreePassed);
+      updateInvariantBadge('inv-conservation-val', m.resourceConservationPassed);
+
+      const allGood = m.mutualExclusionPassed && m.boundedCapacityPassed && m.deadlockFreePassed && m.resourceConservationPassed && (m.totalViolations === 0);
+      const masterBadge = document.getElementById('invariant-master-badge');
+      if (allGood) {
+        masterBadge.className = 'badge badge-emerald';
+        masterBadge.innerHTML = '<span>🛡️</span> All Invariants Passing';
+      } else {
+        masterBadge.className = 'badge badge-rose';
+        masterBadge.innerHTML = '<span>⚠️</span> VIOLATION DETECTED (' + m.totalViolations + ')';
+      }
+
+      // Thread Matrix
+      if (m.threadSnapshots && m.threadSnapshots.length > 0) {
+        renderThreadMatrix(m.threadSnapshots);
+      }
+
+      // Logs
+      if (m.logs && m.logs.length > 0) {
+        renderLogs(m.logs);
+      }
+
+      // Chart update
+      const curOps = m.currentThroughputOpsPerSec || 0;
+      if (curOps > peakThroughput) {
+        peakThroughput = curOps;
+        const peakBadge = document.getElementById('chart-peak-badge');
+        if (peakBadge) peakBadge.innerText = 'Peak: ' + Math.round(peakThroughput) + ' ops/s';
+      }
+
+      if (m.status === 'RUNNING') {
+        chartData.push(curOps);
+        if (chartData.length > maxDataPoints) {
+          chartData.shift();
+        }
+        drawNativeChart();
+      } else if (m.status === 'COMPLETED' && chartData.length > 0 && chartData[chartData.length - 1] !== curOps) {
+        chartData.push(curOps);
+        if (chartData.length > maxDataPoints) chartData.shift();
+        drawNativeChart();
+      }
+    }
+
+    function updateInvariantBadge(elementId, passed) {
+      const el = document.getElementById(elementId);
+      if (passed) {
+        el.querySelector('span:first-child').innerText = '✔ PASS';
+        el.querySelector('span:first-child').style.color = 'var(--accent-emerald)';
+      } else {
+        el.querySelector('span:first-child').innerText = '✖ FAIL';
+        el.querySelector('span:first-child').style.color = 'var(--accent-rose)';
+      }
+    }
+
+    function renderThreadMatrix(snapshots) {
+      const container = document.getElementById('thread-matrix');
+      document.getElementById('thread-count-badge').innerText = snapshots.length + ' Threads';
+
+      // Build DOM nodes if count changes
+      if (container.children.length !== snapshots.length) {
+        container.innerHTML = '';
+        snapshots.forEach((s) => {
+          const div = document.createElement('div');
+          div.id = 't-node-' + s.threadIndex;
+          div.className = 'thread-node ' + (s.state || 'IDLE');
+          div.innerHTML = `
+            <div style="font-weight: 700;">T-${s.threadIndex + 1}</div>
+            <div class="t-state" style="font-size: 0.65rem;">${s.state}</div>
+            <div class="t-res" style="font-size: 0.6rem; color: #9ca3af;">${s.currentResourceId > 0 ? '#' + s.currentResourceId : '-'}</div>
+          `;
+          container.appendChild(div);
+        });
+      } else {
+        // Fast update existing nodes
+        snapshots.forEach((s) => {
+          const div = document.getElementById('t-node-' + s.threadIndex);
+          if (div) {
+            div.className = 'thread-node ' + (s.state || 'IDLE');
+            div.querySelector('.t-state').innerText = s.state;
+            div.querySelector('.t-res').innerText = s.currentResourceId > 0 ? '#' + s.currentResourceId : '-';
+          }
+        });
+      }
+    }
+
+    function renderLogs(logs) {
+      const box = document.getElementById('terminal-box');
+      box.innerHTML = '';
+      logs.forEach(l => {
+        const div = document.createElement('div');
+        div.className = 'log-line';
+        if (l.includes('VIOLATION') || l.includes('DEADLOCK') || l.includes('error')) {
+          div.className += ' log-err';
+        } else if (l.includes('timed out') || l.includes('WAITING')) {
+          div.className += ' log-warn';
+        }
+        div.innerText = l;
+        box.appendChild(div);
+      });
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function clearLogs() {
+      document.getElementById('terminal-box').innerHTML = '<div class="log-line">[SYSTEM] Logs cleared.</div>';
+    }
+
+    // Actions
+    function startScenario() {
+      const btnRun = document.getElementById('btn-run');
+      btnRun.disabled = true;
+      btnRun.innerText = '⏳ Starting...';
+
+      chartData.length = 0;
+      peakThroughput = 0;
+      const peakBadge = document.getElementById('chart-peak-badge');
+      if (peakBadge) peakBadge.innerText = 'Peak: 0 ops/s';
+      drawNativeChart();
+
+      const payload = {
+        scenarioType: document.getElementById('scenario-type').value,
+        numThreads: parseInt(document.getElementById('num-threads').value),
+        poolCapacity: parseInt(document.getElementById('pool-capacity').value),
+        iterationsPerThread: parseInt(document.getElementById('iterations').value),
+        holdDurationMs: parseInt(document.getElementById('hold-duration').value),
+        maxWaitMs: parseInt(document.getElementById('max-wait').value),
+        fairLock: document.getElementById('fair-lock').checked,
+        blockWhenExhausted: true
+      };
+
+      fetch('/api/run', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+      .then(res => res.json())
+      .then(data => {
+        if (data.error) {
+          btnRun.disabled = false;
+          btnRun.innerText = '▶ Run Scenario';
+          const term = document.getElementById('terminal-box');
+          const errDiv = document.createElement('div');
+          errDiv.className = 'log-line log-warn';
+          errDiv.innerText = '[SYSTEM NOTICE] ' + data.error;
+          term.appendChild(errDiv);
+          term.scrollTop = term.scrollHeight;
+        } else {
+          document.getElementById('current-scenario-name').innerText = data.scenario;
+          btnRun.innerText = '⚡ Running...';
+        }
+      })
+      .catch(err => {
+        btnRun.disabled = false;
+        btnRun.innerText = '▶ Run Scenario';
+      });
+    }
+
+    function stopScenario() {
+      const btnStop = document.getElementById('btn-stop');
+      btnStop.innerText = '⏹ Stopping...';
+      fetch('/api/stop', { method: 'POST' })
+        .then(() => {
+          setTimeout(() => {
+            btnStop.innerText = '⏹ Stop';
+            const btnRun = document.getElementById('btn-run');
+            btnRun.disabled = false;
+            btnRun.innerText = '▶ Run Scenario';
+          }, 300);
+        });
+    }
+
+    function loadPreset(type) {
+      document.getElementById('scenario-type').value = type;
+      if (type === 'BOUNDED_BUFFER_CONTENTION') {
+        document.getElementById('num-threads').value = 30;
+        document.getElementById('pool-capacity').value = 5;
+        document.getElementById('iterations').value = 20;
+        document.getElementById('hold-duration').value = 25;
+        document.getElementById('max-wait').value = 2000;
+        document.getElementById('fair-lock').checked = false;
+      } else if (type === 'FAIR_VS_NONFAIR_LOCK') {
+        document.getElementById('num-threads').value = 25;
+        document.getElementById('pool-capacity').value = 4;
+        document.getElementById('iterations').value = 15;
+        document.getElementById('hold-duration').value = 20;
+        document.getElementById('max-wait').value = 3000;
+        document.getElementById('fair-lock').checked = true;
+      } else if (type === 'SPURIOUS_WAKEUP_TIMEOUT') {
+        document.getElementById('num-threads').value = 35;
+        document.getElementById('pool-capacity').value = 2;
+        document.getElementById('iterations').value = 10;
+        document.getElementById('hold-duration').value = 120;
+        document.getElementById('max-wait').value = 350;
+        document.getElementById('fair-lock').checked = false;
+      } else if (type === 'RACE_CONDITION_INVALIDATION') {
+        document.getElementById('num-threads').value = 20;
+        document.getElementById('pool-capacity').value = 5;
+        document.getElementById('iterations').value = 15;
+        document.getElementById('hold-duration').value = 15;
+        document.getElementById('max-wait').value = 1500;
+        document.getElementById('fair-lock').checked = false;
+      } else if (type === 'DEADLOCK_STRESS') {
+        document.getElementById('num-threads').value = 15;
+        document.getElementById('pool-capacity').value = 6;
+        document.getElementById('iterations').value = 8;
+        document.getElementById('hold-duration').value = 30;
+        document.getElementById('max-wait').value = 1500;
+        document.getElementById('fair-lock').checked = false;
+      }
+      onScenarioChanged();
+      startScenario();
+    }
+
+    function onScenarioChanged() {
+      const sel = document.getElementById('scenario-type');
+      document.getElementById('current-scenario-name').innerText = sel.options[sel.selectedIndex].text;
+    }
+
+    function fetchHistory() {
+      fetch('/api/history')
+        .then(res => res.json())
+        .then(history => {
+          const tbody = document.getElementById('history-tbody');
+          if (!history || history.length === 0) return;
+          tbody.innerHTML = '';
+          history.forEach(h => {
+            const tr = document.createElement('tr');
+            const d = new Date(h.timestamp).toLocaleTimeString();
+            const invBadge = h.allInvariantsPassed
+              ? '<span class="badge badge-emerald">✔ Pass</span>'
+              : '<span class="badge badge-rose">✖ Fail (' + h.violations.length + ')</span>';
+
+            tr.innerHTML = `
+              <td>${d}</td>
+              <td style="font-weight:600;">${h.scenarioName}</td>
+              <td>${h.config ? h.config.numThreads : '-'}</td>
+              <td>${h.config ? h.config.poolCapacity : '-'}</td>
+              <td>${h.config ? (h.config.fairLock ? 'Fair (FIFO)' : 'Non-Fair') : '-'}</td>
+              <td style="font-weight:700; color:var(--accent-emerald);">${h.averageThroughputOpsPerSec} ops/s</td>
+              <td>${h.p50LatencyMs} ms</td>
+              <td>${h.p95LatencyMs} ms</td>
+              <td>${invBadge}</td>
+            `;
+            tbody.appendChild(tr);
+          });
+        });
+    }
+
+    function fetchOsMappings() {
+      fetch('/api/os-mapping')
+        .then(res => res.json())
+        .then(data => {
+          const container = document.getElementById('os-mappings-container');
+          container.innerHTML = '';
+          data.mappings.forEach(m => {
+            const div = document.createElement('div');
+            div.className = 'concept-card';
+            div.innerHTML = `
+              <div style="font-weight: 800; font-size: 1.05rem; margin-bottom: 4px; color: #fff;">${m.osConcept}</div>
+              <div style="font-size: 0.88rem; color: #cbd5e1; margin-bottom: 8px;">${m.theory}</div>
+              <div style="font-size: 0.82rem; margin-bottom: 6px;">
+                <span style="color: var(--text-muted);">Commons Pool Component:</span> <span class="code-pill">${m.commonsPoolClass}</span>
+              </div>
+              <div style="font-size: 0.82rem; margin-bottom: 6px;">
+                <span style="color: var(--text-muted);">Implementation:</span> <span style="color: #e2e8f0;">${m.implementation}</span>
+              </div>
+              <div style="font-size: 0.82rem;">
+                <span style="color: var(--text-muted);">Verified Invariant:</span> <span style="color: var(--accent-emerald); font-weight: 600;">${m.verifiedInvariant}</span>
+              </div>
+            `;
+            container.appendChild(div);
+          });
+        });
+    }
+
+    // Initialize on load
+    window.addEventListener('DOMContentLoaded', () => {
+      drawNativeChart();
+      connectSse();
+      startPolling();
+      fetchOsMappings();
+    });
+    window.addEventListener('resize', drawNativeChart);
+  </script>
+</body>
+</html>
